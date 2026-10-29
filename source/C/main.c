@@ -73,6 +73,7 @@ static inline FILE *getFilePointer(const int argc, const char *const *const argv
 	return NULL;
 }
 
+/* ————————————————————————————————————————————————————————————————————————————————————————————————————————————————— */
 /* —— processMultibyteChar() ——————————————————————————————————————————————————————————————————————————————————————— */
 
 /**
@@ -88,20 +89,30 @@ static inline void processMultibyteChar(
 ) {
 	(void)codepoint, (void)type;
 
-	fputs("\33[31m", stdout);
+	switch (seq_len) {
+		case 2: fputs(COLOUR_2B_HEAD, stdout); break;
+		case 3: fputs(COLOUR_3B_HEAD, stdout); break;
+		case 4: fputs(COLOUR_4B_HEAD, stdout); break;
+		default: exit(-1); // impossible case
+	}
 
 	for (uint8_t i = 0; i < seq_len; i++) {
 		assert(seq_buf[i] != '\0');
 		putchar(seq_buf[i]);
 	}
 
-	fputs("\33[m", stdout);
+	fputs(RESET, stdout);
 }
 
 /* —— processASCIIChar() ——————————————————————————————————————————————————————————————————————————————————————————— */
 
 #define DO_OCT_ESC(c)  IN_RANGE(c, '\1', '\7' )
 #define DO_HEX_ESC(c) (IN_RANGE(c,'\x8','\x1F') || (c) == '\x7F')
+
+#define PRINT_AND_RETURN(type, fmt, ...) do { \
+	printf((COLOUR_##type fmt RESET) __VA_OPT__(,) __VA_ARGS__); \
+	return CHAR_##type; \
+} while (0)
 
 /**
  * @brief Process & print an ASCII character.
@@ -117,22 +128,22 @@ static inline CharType processASCIIChar(const char8_t chr) {
 	assert(IN_RANGE(chr, 0x00, 0x7F));
 
 	switch (chr) {
-		case ' ' : putwc( L'·', stdout); return CHAR_SPACE	;
-		case '\0': fputs("\\0", stdout); return CHAR_NULL	;
-		case '\a': fputs("\\a", stdout); return CHAR_GEN_ESC;
-		case '\b': fputs("\\b", stdout); return CHAR_GEN_ESC;
-		case '\t': fputs("\\t", stdout); return CHAR_TAB	;
-		case '\v': fputs("\\v", stdout); return CHAR_TAB	;
-		case '\f': fputs("\\f", stdout); return CHAR_GEN_ESC;
-		case '\r': fputs("\\r", stdout); return CHAR_LINE	;
-		case'\33': fputs("\\e", stdout); return CHAR_ESC	;
-		case '\n':	puts("\\n"		  ); return CHAR_LINE	;
+		case ' ' : PRINT_AND_RETURN(SPACE	, "·"		);
+		case '\0': PRINT_AND_RETURN(NULL	, "\\0"		);
+		case '\a': PRINT_AND_RETURN(GEN_ESC	, "\\a"		);
+		case '\b': PRINT_AND_RETURN(GEN_ESC	, "\\b"		);
+		case '\t': PRINT_AND_RETURN(TAB		, "\\t"		);
+		case '\v': PRINT_AND_RETURN(TAB		, "\\v"		);
+		case '\f': PRINT_AND_RETURN(GEN_ESC	, "\\f"		);
+		case '\r': PRINT_AND_RETURN(LINE	, "\\r"		);
+		case'\33': PRINT_AND_RETURN(ESC		, "\\e"		);
+		case '\n': PRINT_AND_RETURN(LINE	, "\\n\n"	);
 
 		default: {
-			if		(DO_OCT_ESC(chr)) printf("\\%hhu", (uint8_t)chr);
-			else if	(DO_HEX_ESC(chr)) printf("\\%02X", (uint8_t)chr);
-			else putchar(chr);
+			if (DO_OCT_ESC(chr)) PRINT_AND_RETURN(GEN_ESC, "\\%hhu", (uint8_t)chr);
+			if (DO_HEX_ESC(chr)) PRINT_AND_RETURN(GEN_ESC, "\\%02X", (uint8_t)chr);
 
+			putchar(chr);
 			return CHAR_ASCII;
 		}
 	}
@@ -195,7 +206,7 @@ static inline CharType processASCIIChar(const char8_t chr) {
 	(1 << 16), /* below this, 3 bytes suffice */											\
 })
 
-/** @brief Test if the given codepoint `cp`, with seq length `len`, is within the valid ranges for a UTF-8 character. */
+/** @brief Test if the codepoint `cp`, with seq length `len`, is within the valid ranges for a UTF-8 character. */
 #define IS_CODEPOINT_VALID(cp, len) ((bool)( \
 	(IN_RANGE((cp), MIN_CPOINTS[(len)], MAX_CPOINT)) ||	/* if the resultant codepoint is in bounds */ \
 	!IN_RANGE((cp), SURROGATE_MIN, SURROGATE_MAX)		/*	and isn't a UTF-16 surrogate codepoint */ \
