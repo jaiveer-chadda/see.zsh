@@ -32,24 +32,26 @@ function see () {
 
   # —— Take User Input ————————————————————————————————————————————————————— #
 
+  local opts=':' # this hyphen turns on debug info, which I capture & use below
+  opts+=h        # -h : show help / usage info
+
   # Note: a `u_` prefix indicates a user-inputted value
-  local -a u_files          # explicitly pass file(s) as input
-  local u_mode='text'       #y)only kinda implemented
+  opts+=f:   ; local -a u_files          # explicitly pass file(s) as input
+  opts+=m:tl ; local u_mode='text'       #y)only kinda implemented
 
-  local u_do_colours='auto' # when to show colours
-  local u_do_custom='auto'  # when to show custom characters
-  local u_colours           #y)not implemented yet
-  local u_esc_chars         # default is 'unicode' - handled elsewhere
+  opts+=c:   ; local u_do_colours='auto' # when to show colours
+  opts+=C:   ; local u_colours           # when to show custom characters
+  opts+=e:   ; local u_esc_chars         #y)not implemented yet
+  opts+=E:   ; local u_do_custom='auto'  # default = unicode - see charsets.zsh
 
-  local -i 10 u_width=32    # width for column mode ( ≈ `xxd`'s `-c` option )
-  local -i 10 u_zero_pad=2  # how many 0s to add before a hex code
-  local -i 2  u_show_nl=1   # should NL chars print actual NLs in text mode?
-  local -i 2  u_trail_nl=1  # should there be a trailing newline after the text
-  local -i 2  u_multibyte=1 # should the input be read as ASCII or UTF-8?
+  opts+=w:   ; local -i 10 u_width=32    # width for column mode ( ≈ `xxd -c` )
+  opts+=0:   ; local -i 10 u_zero_pad=2  # how many 0s to add before a hex code
+  opts+=N    ; local -i 2  u_show_nl=1   # should NL chars print actual NLs?
+  opts+=n    ; local -i 2  u_trail_nl=1  # should there be a trailing newline
+  opts+=M    ; local -i 2  u_multibyte=1 # should the input be read as UTF-8?
 
   local opt OPTARG; local -i 10 OPTIND
-  # the leading hyphen here turns on debug info, which I capture and use below
-  while { getopts ':''f:M''m:tl''c:C:e:E:''nN''w:0:''h' opt; } { #
+  while { getopts "$opts" opt; } {
     case "$opt" {
       #### Input Reading ####
       ( f ) u_files+=( "$OPTARG" );;
