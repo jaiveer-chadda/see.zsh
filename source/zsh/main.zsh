@@ -21,7 +21,7 @@ function see () {
 
   # ~~ General ~~
   local -r _hard_reset=$'\e[!p\e[m'  # see ../notes/hard-reset.note
-  local -ri 16 _nl_hex=0x0A _esc_hex=0x1B _sqbr_hex=0x5B
+  local -ri 16 _ht_hex=0x9 _nl_hex=0xA _esc_hex=0x1B _sqbr_hex=0x5B
 
   # ~~ Multibyte Colours ~~
   local -r _2b_colour=$'\e[1;34m'  # ␛34m
@@ -33,6 +33,13 @@ function see () {
   # ~~ Escape Sequence Colours ~~
   local -r _esc_sequence_col=$'\e[38;5;33;4m'
   local -r _esc_seq_punc_col=$'\e[38;5;33;4m' # $'\e[38;5;33;4;2m'
+
+  # ~~ Tabsize Constants ~~
+  local -ri 10 _default_tabsize=4
+
+  local -r _tab_colour=$'\e[38;5;32m'
+  local -r _tab_arr='▶' _tab_one='→' # → or ⇥ or │
+  local -r _tab_beg='├' _tab_mid='─' _tab_end='┤'
 
   # —— Take User Input ————————————————————————————————————————————————————— #
 
@@ -50,6 +57,7 @@ function see () {
 
   opts+=w:   ; local -i 10 u_width=32    # width for column mode ( ≈ `xxd -c` )
   opts+=0:   ; local -i 10 u_zero_pad=2  # how many 0s to add before a hex code
+  opts+=T:   ; local -i 10 u_tabsize=0   # how wide to interpret tabs as
   opts+=N    ; local -i 2  u_show_nl=1   # should NL chars print actual NLs?
   opts+=n    ; local -i 2  u_trail_nl=1  # should there be a trailing newline
   opts+=M    ; local -i 2  u_multibyte=1 # should the input be read as UTF-8?
@@ -75,6 +83,7 @@ function see () {
       #### Printing ####
       ( n ) u_trail_nl=0          ;;
       ( N ) u_show_nl=0           ;;
+      ( T ) u_tabsize="$OPTARG"   ;;
 
       #### Hex Display ####
       ( w ) u_width="$OPTARG"     ;; #y)no effect yet
@@ -105,6 +114,40 @@ function see () {
   # ———————————————————————————————————————————————————————————————————————— #
   # —— Preprocessing ——————————————————————————————————————————————————————— #
 
+  # ~— Tabsize Processing —————————————————————— #
+
+  # if we're not showing NLs, then it doesn't make any sense to track tabsize
+  if (( ! u_show_nl )) {
+    u_tabsize=1
+
+  # default tabsize = 4
+  } elif (( u_tabsize == 0 )) {
+    u_tabsize=$_default_tabsize
+
+  # if the tabsize needs to be determined
+  } elif (( u_tabsize == -1 )) {
+    # if `stderr` is connected to a tty
+    if [[ -t 2 ]] {
+      local yx_pos
+
+      { echo -nE  $'\n\t\e[6n'  # print a tab, then query the caret position
+        read -rsd 'R' yx_pos    # read everything until `R`
+        echo -nE  $'\r\e[A\e[K' # return to column 0, then clear the line
+      } <> /dev/stderr
+
+      # `yx_pos` will be a tab, line number, a semicolon, column number
+      # so remove everything until `;` - only the column number should be left
+      # then subtract 1, because the caret's already moved 1 position onwards
+      #  after printing the original tab
+      u_tabsize="$(( ${yx_pos#*;} - 1 ))"
+
+    } else {
+      # if we're not connected to a tty, then a value of -1 is invalid
+      see::error tabsize
+      return 1
+    }
+  } # else whatever the user set it to
+
   # ~— Split Input by Character ——————————————— #
   # split `$input` at every !! character !!
   #  - if we're in multibyte mode, then split it at every codepoint
@@ -134,7 +177,8 @@ function see () {
   #  them for me, hence the separate char and hex variables
   local char hex colour_name
   local -i 16 hex_num=0
-  local -i 2 needs_reset=0 esc_is_active=0 last_was_esc=0
+  local -i 10 nxt_tstp=$u_tabsize # number of chars until the next tabstop
+  local -i 2  needs_reset=0 esc_is_active=0 last_was_esc=0
 
   for char hex in "${(@)result}"; {
     hex_num=$(( 16#$hex ))
@@ -210,6 +254,41 @@ function see () {
       (( ( last_was_esc = ( hex_num == _esc_hex ) ) && ( esc_is_active = 1 ) ))
     } # fi do_colours
 
+    # —— Calculate Tab Char ———————————————————— #
+
+    if (( u_tabsize >= 2 )) {
+      if (( hex_num == _ht_hex )) {
+        char=  # reset the char string, and add the colour if needed
+        if (( do_colours )) char+="$_tab_colour"
+
+        # if there's only 1 place left until the next tabstop,
+        #  print the char specified for this edge case
+        if (( nxt_tstp == 1 )) {
+          char+="$_tab_one"
+
+        } else { # if there's more than 1 place to the next tabstop
+          # firstly, add the beginning char `├`
+          # then add as many `─`s as needed, to reach the char before the stop
+          #  if there's enough space, add an arrow to indicate that it's a tab
+          # then add the ending char `┤`
+          char+="$_tab_beg${(pl:nxt_tstp - 2::$_tab_mid::$_tab_arr:)}$_tab_end"
+        }
+        # reset the tabstop, and mark the character sequence for resetting
+        (( nxt_tstp = u_tabsize, needs_reset = 1 ))
+
+      } else {
+        # - if this char is a newline, reset `nxt_tstp` to 0 (`u_tabsize`)
+        # - otherwise, decrement `nxt_tstp`, then calculate the
+        #   number of characters to the next tabstop
+        # - if that number was `0`, then reset `nxt_tstp` to `u_tabsize`
+        ((  ( hex_num == _nl_hex )
+          ? ( nxt_tstp = ( u_tabsize ) )
+          : ( nxt_tstp = ( u_tabsize + nxt_tstp - 1 ) % u_tabsize ) ||
+            ( nxt_tstp = ( u_tabsize ) )
+        ))
+      }
+    }
+
     # ~— Print Char ———————————————————————————— #
 
     echo -nE - "$char"
@@ -247,4 +326,4 @@ if [[ $ZSH_EVAL_CONTEXT == toplevel ]] ${${(%):-%x}:a:h:h}/tests/test.zsh "$@"
 
 # —————————————————————————————————————————————————————————————————————————— #
 
-# spell:ignore sqbr
+# spell:ignore sqbr tstp

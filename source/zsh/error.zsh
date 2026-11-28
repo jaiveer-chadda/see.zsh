@@ -2,7 +2,7 @@
 
 function see::error () {
   local -r error=$'\e[31msee\e[m: '
-  print -nu2 "$error"
+  echo -nE - "$error"
 
   case "$1" {
     ( file-find ) echo -E "couldn't find '$file'" ;;
@@ -43,8 +43,7 @@ function see::error () {
     ;;
 
     ( * ) echo "$1" ;;
-
-  } >&2
-}
+  }
+} >&2
 
 # spell:ignoreRegexp /\\([␛e]|0?33)\[[0-9;]*m\B/g
