@@ -38,8 +38,11 @@ function see () {
   local -ri 10 _default_tabsize=4
 
   local -r _tab_colour=$'\e[38;5;32m'
-  local -r _tab_arr='▶' _tab_one='→' # → or ⇥ or │
-  local -r _tab_beg='├' _tab_mid='─' _tab_end='┤'
+
+  local -rA _tab_keylike=( [one]='▶' [arr]='▶' [beg]='─' [mid]='─' [end]='┤' )
+  local -rA  _tab_simple=( [one]='→' [arr]='─' [beg]='├' [mid]='─' [end]='┤' )
+  local -rA   _tab_arrow=( [one]='▶' [arr]='─' [beg]='─' [mid]='─' [end]='▶' )
+  local -rA     _tab_box=( [one]='→' [arr]='▶' [beg]='├' [mid]='─' [end]='┤' )
 
   # —— Take User Input ————————————————————————————————————————————————————— #
 
@@ -54,6 +57,7 @@ function see () {
   opts+=C:   ; local u_colours           # when to show custom characters
   opts+=e:   ; local u_esc_chars         #y)not implemented yet
   opts+=E:   ; local u_do_custom='auto'  # default = unicode - see charsets.zsh
+  opts+=i:   ; local u_tabstyle=keylike  # how should tabs be printed?
 
   opts+=w:   ; local -i 10 u_width=32    # width for column mode ( ≈ `xxd -c` )
   opts+=0:   ; local -i 10 u_zero_pad=2  # how many 0s to add before a hex code
@@ -66,28 +70,29 @@ function see () {
   while { getopts "$opts" opt; } {
     case "$opt" {
       #### Input Reading ####
-      ( f ) u_files+=( "$OPTARG" );;
-      ( M ) u_multibyte=0         ;;
+      ( f ) u_files+=( "$OPTARG" ) ;;
+      ( M ) u_multibyte=0          ;;
 
       #### Modes ####
-      ( m ) u_mode="$OPTARG"      ;; #y)not fully implemented
-      ( t ) u_mode='text'         ;;
-      ( l ) u_mode='list'         ;;
+      ( m ) u_mode="$OPTARG"       ;; #y)not fully implemented
+      ( t ) u_mode='text'          ;;
+      ( l ) u_mode='list'          ;;
 
       #### Graphics ####
-      ( c ) u_do_colours="$OPTARG";;
-      ( C ) u_colours="$OPTARG"   ;; #r)not implemented
-      ( e ) u_esc_chars="$OPTARG" ;;
-      ( E ) u_do_custom="$OPTARG" ;;
+      ( c ) u_do_colours="$OPTARG" ;;
+      ( C )    u_colours="$OPTARG" ;; #r)not implemented
+      ( e )  u_esc_chars="$OPTARG" ;;
+      ( E )  u_do_custom="$OPTARG" ;;
+      ( i )   u_tabstyle="$OPTARG" ;;
 
       #### Printing ####
-      ( n ) u_trail_nl=0          ;;
-      ( N ) u_show_nl=0           ;;
-      ( T ) u_tabsize="$OPTARG"   ;;
+      ( n ) u_trail_nl=0           ;;
+      ( N ) u_show_nl=0            ;;
+      ( T ) u_tabsize="$OPTARG"    ;;
 
       #### Hex Display ####
-      ( w ) u_width="$OPTARG"     ;; #y)no effect yet
-      ( 0 ) u_zero_pad="$OPTARG"  ;;
+      ( w ) u_width="$OPTARG"      ;; #y)no effect yet
+      ( 0 ) u_zero_pad="$OPTARG"   ;;
 
       #### Usage ####
       ( h ) see::usage       ; return 0 ;;
@@ -119,11 +124,9 @@ function see () {
   # if we're not showing NLs, then it doesn't make any sense to track tabsize
   if (( ! u_show_nl )) {
     u_tabsize=1
-
   # default tabsize = 4
   } elif (( u_tabsize == 0 )) {
     u_tabsize=$_default_tabsize
-
   # if the tabsize needs to be determined
   } elif (( u_tabsize == -1 )) {
     # if `stderr` is connected to a tty
@@ -147,6 +150,18 @@ function see () {
       return 1
     }
   } # else whatever the user set it to
+
+  # ~— Tabstyle Processing ————————————————————— #
+
+  if [[ $u_tabstyle != (keylike|simple|arrow|box) ]] {
+    see::error tabstyle
+    return 1
+  }
+
+  local var tabchr
+  for var tabchr in "${(@kv)${(P):-_tab_$u_tabstyle}:?invalid tabstyle}"; {
+    local -r "_tab_$var"="$tabchr"
+  }
 
   # ~— Split Input by Character ——————————————— #
   # split `$input` at every !! character !!
