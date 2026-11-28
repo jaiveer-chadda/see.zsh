@@ -134,7 +134,7 @@ function see () {
   #  them for me, hence the separate char and hex variables
   local char hex colour_name
   local -i 16 hex_num=0
-  local -i 2 esc_is_active=0 last_was_esc=0
+  local -i 2 needs_reset=0 esc_is_active=0 last_was_esc=0
 
   for char hex in "${(@)result}"; {
     hex_num=$(( 16#$hex ))
@@ -154,7 +154,7 @@ function see () {
       # column mode doesn't need the hex repr, since it'll already have it
       #  so just substitute a star instead
       if [[ "$u_mode" == 'text' ]] { char+="\x$hex:u"; } else { char+='*' }
-      char+="$reset"
+      needs_reset=1
 
     } else {
       # NB: this will only run if `$char` is printable by us
@@ -165,7 +165,7 @@ function see () {
         # recreate the name of the variable which stores the colour of the char
         #  i.e. `$_4b_colour` for a 4-bit hex code
         colour_name="_${#hex}b_colour"
-        char="${(P)colour_name}$char$reset"
+        char="${(P)colour_name}$char" needs_reset=1
       }
     }
 
@@ -181,14 +181,14 @@ function see () {
           # ... check that the character after `\e` is `[`
           #  if it isn't, then the seq is invalid - end parsing
           if (( esc_is_active = ( hex_num == _sqbr_hex ) )) {
-            char="$_esc_seq_punc_col$char$reset"
+            char="$_esc_seq_punc_col$char" needs_reset=1
           }
 
         } else { # if ! last_was_esc
           # character is a continuation byte (parameter / intermediate byte)
           if (( 0x20 <= hex_num && hex_num <= 0x3F )) {
             # continue parsing as normal
-            char="$_esc_sequence_col$char$reset"
+            char="$_esc_sequence_col$char" needs_reset=1
 
           } else { # if the character isn't a continuation byte ...
             esc_is_active=0  # ... then the esc sequence is over - however,
@@ -196,7 +196,7 @@ function see () {
             #  valid or invalid terminating character
             # if valid term - end parsing, but still print the esc seq colour
             if (( 0x40 <= hex_num && hex_num <= 0x7E )) {
-              char="$_esc_seq_punc_col$char$reset"
+              char="$_esc_seq_punc_col$char" needs_reset=1
             }
             # if its not a valid term, then end parsing,
             # and treat the character as a normal char (i.e. no special colour)
@@ -213,6 +213,8 @@ function see () {
     # ~— Print Char ———————————————————————————— #
 
     echo -nE - "$char"
+
+    if (( do_colours && needs_reset )) echo -nE - "$reset"
 
     # ~— Text Mode ————————————————————————————— #
     # there's no more processing to do for text mode
