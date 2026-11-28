@@ -1,10 +1,13 @@
 #!/usr/bin/env zsh
 
 source "$SHD/line-functions/source/line.zsh"
-source "${${(%):-%x}:a:h:h}/source/main.zsh"
+source "${${(%):-%x}:a:h:h}/source/zsh/main.zsh"
 
 function see::test () {
-  clear; line -d
+  line -d
+
+  # I'm rly confused as to why this is needed
+  if [[ $1 == '$'* ]] shift
 
   echo -n "is this a•normal §tr?"                 | see "$@"; line -d
   echo -n $'this?→\x00, its %s\nlong•"str"-\a␤\\' | see "$@"; line -d

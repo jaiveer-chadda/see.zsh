@@ -21,7 +21,7 @@ function see () {
 
   # ~~ General ~~
   local -r _hard_reset=$'\e[!p\e[m'  # see ../notes/hard-reset.note
-  local -r _NL_hex_code='a'
+  local -ri 16 _nl_hex=0x0A _esc_hex=0x1B _sqbr_hex=0x5B
 
   # ~~ Multibyte Colours ~~
   local -r _2b_colour=$'\e[1;34m'  # ␛34m
@@ -29,6 +29,10 @@ function see () {
   local -r _4b_colour=$'\e[1;31m'  # ␛31m
   local -r _5b_colour=$'\e[1;35m'  # ␛35m
   local -r _6b_colour=$'\e[1;45m'  # ␛45m
+
+  # ~~ Escape Sequence Colours ~~
+  local -r _esc_sequence_col=$'\e[38;5;33;4m'
+  local -r _esc_seq_punc_col=$'\e[38;5;33;4m' # $'\e[38;5;33;4;2m'
 
   # —— Take User Input ————————————————————————————————————————————————————— #
 
@@ -115,7 +119,7 @@ function see () {
   #  `printf` to convert each char to hex, adding a NL between hex codes
   local hex_str; printf -v hex_str '%x\n' \'$^chars
   # then split the result by newlines (`f`), and assign it to an array (`@`)
-  local -ra hexes=( "${(@f)hex_str}" )
+  local -ra hexes=( "${(@f)hex_str%$'\n'}" )
 
   # zip `$chars` and `$hexes` together
   local -ra result=( "${(@)chars:^hexes}" )
@@ -125,13 +129,15 @@ function see () {
 
   if (( do_colours )) echo -n "$_hard_reset"  # see ../notes/hard-reset.note
 
-  local -i 2 esc_is_active=0;
-
   # even though this looks like associative array syntax, it's not.
   #  I'm iterating through the zipped chars and hexes arrays, so zsh splits
   #  them for me, hence the separate char and hex variables
   local char hex colour_name
+  local -i 16 hex_num=0
+  local -i 2 esc_is_active=0 last_was_esc=0
+
   for char hex in "${(@)result}"; {
+    hex_num=$(( 16#$hex ))
 
     # ~— Replace Chars & Print ————————————————— #
     # replace each char with its special representation, if one exists
@@ -155,7 +161,7 @@ function see () {
       char="${esc_chars[$char]:-$char}"
       # NB: in non-multibyte mode, $hex is always <= 127, so this'll never run.
       # if the char is non-ascii, colour it based on the number of bits it has
-      if (( 16#$hex > 0x7F && do_colours )) {
+      if (( hex_num > 0x7F && do_colours )) {
         # recreate the name of the variable which stores the colour of the char
         #  i.e. `$_4b_colour` for a 4-bit hex code
         colour_name="_${#hex}b_colour"
@@ -163,23 +169,50 @@ function see () {
       }
     }
 
-    # esc is continued by 0x20 → 0x2F <<< !"#$%&'()*+,-./>>>
-    # (not implemented)
-    if (( esc_is_active && do_colours )) echo -nE - $'\e[38;5;33m'
+    # ~— Process Escape Sequences —————————————— #
+
+    # if we're not printing colours, then there's no point in trying
+    #  to parse escape sequences
+    if (( do_colours )) {
+      if (( esc_is_active )) {
+
+        # if the escape sequence started on the previous iteration, then ...
+        if (( last_was_esc )) {
+          # ... check that the character after `\e` is `[`
+          #  if it isn't, then the seq is invalid - end parsing
+          if (( esc_is_active = ( hex_num == _sqbr_hex ) )) {
+            char="$_esc_seq_punc_col$char$reset"
+          }
+
+        } else { # if ! last_was_esc
+          # character is a continuation byte (parameter / intermediate byte)
+          if (( 0x20 <= hex_num && hex_num <= 0x3F )) {
+            # continue parsing as normal
+            char="$_esc_sequence_col$char$reset"
+
+          } else { # if the character isn't a continuation byte ...
+            esc_is_active=0  # ... then the esc sequence is over - however,
+            # we still need to figure out whether it ended with a
+            #  valid or invalid terminating character
+            # if valid term - end parsing, but still print the esc seq colour
+            if (( 0x40 <= hex_num && hex_num <= 0x7E )) {
+              char="$_esc_seq_punc_col$char$reset"
+            }
+            # if its not a valid term, then end parsing,
+            # and treat the character as a normal char (i.e. no special colour)
+          }
+        } # fi last_was_esc
+      } # fi esc_is_active
+
+      # if we find `\e`, then mark it as the last char, and start parsing
+      #  this needs to happen after everything else, so that the `last_was_esc`
+      #  is seen by the next iteration, rather than this one
+      (( ( last_was_esc = ( hex_num == _esc_hex ) ) && ( esc_is_active = 1 ) ))
+    } # fi do_colours
+
+    # ~— Print Char ———————————————————————————— #
 
     echo -nE - "$char"
-
-    # esc is activated by `0x1B` == <<<\e>>>
-    if (( 16#$hex == 0x1B )) esc_is_active=1
-    # esc is terminated by `0x40 → 0x7E` == <<<@A–Z[\]^_`a–z{|}~>>>
-    # (not fully implemented)
-    if (( ( ( ##a <= 16#$hex && 16#$hex <= ##z ) ||
-            ( ##A <= 16#$hex && 16#$hex <= ##Z )
-          ) && do_colours
-    )) {
-      echo -nE - $'\e[m'
-      esc_is_active=0
-    }
 
     # ~— Text Mode ————————————————————————————— #
     # there's no more processing to do for text mode
@@ -198,9 +231,9 @@ function see () {
   # print a final newline if we're in text mode, and if the last char of the
   #  text wasn't already a newline.
   # (this is since we're using `echo -n`, which doesn't do trailing newlines)
-  if [[ "$u_mode" == 'text' && $u_trail_nl -eq 1 &&
-    ( "${(L*)hex/#0#}" != "$_NL_hex_code" || $u_show_nl -eq 0 )
-  ]] echo
+  if [[ "$u_mode" == 'text' ]] && (( u_trail_nl &&
+    ! ( hex_num == _nl_hex && u_show_nl )
+  )) echo
 
   if (( do_colours )) echo -n "$_hard_reset"
 }
@@ -209,3 +242,7 @@ function see () {
 
 # if we're not being sourced, run tests - eqv. to `if __name__ == "__main__"`
 if [[ $ZSH_EVAL_CONTEXT == toplevel ]] ${${(%):-%x}:a:h:h}/tests/test.zsh "$@"
+
+# —————————————————————————————————————————————————————————————————————————— #
+
+# spell:ignore sqbr
